@@ -26,7 +26,10 @@ mod mystd {
 extern crate std as mystd;
 
 cfg_if::cfg_if! {
-    if #[cfg(windows)] {
+    if #[cfg(all(backtrace_in_libstd, linux_none))] {
+        #[path = "gimli/mmap_linux_none.rs"]
+        mod mmap;
+    } else if #[cfg(windows)] {
         #[path = "gimli/mmap_windows.rs"]
         mod mmap;
     } else if #[cfg(target_vendor = "apple")] {
@@ -218,6 +221,9 @@ cfg_if::cfg_if! {
     } else if #[cfg(target_vendor = "apple")] {
         mod libs_macos;
         use libs_macos::native_libraries;
+    } else if #[cfg(all(backtrace_in_libstd, linux_none))] {
+        mod libs_linux_none;
+        use libs_linux_none::native_libraries;
     } else if #[cfg(target_os = "illumos")] {
         mod libs_illumos;
         use libs_illumos::native_libraries;
