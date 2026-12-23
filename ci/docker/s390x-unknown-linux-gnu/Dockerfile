@@ -10,8 +10,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # There seems to be a bug in processing mixed-architecture
     # ld.so.cache files that causes crashes in some cases.  Work
     # around this by simply deleting the cache for now.
-    && rm /etc/ld.so.cache
+    && rm /etc/ld.so.cache \
+    && groupadd --system nonroot \
+    && useradd --system --gid nonroot --create-home nonroot
 
 ENV CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_LINKER=s390x-linux-gnu-gcc \
     CARGO_TARGET_S390X_UNKNOWN_LINUX_GNU_RUNNER="qemu-s390x -L /usr/s390x-linux-gnu" \
     CC=s390x-linux-gnu-gcc
+
+USER nonroot
