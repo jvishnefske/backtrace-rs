@@ -3,4 +3,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
   gcc \
   libc6-dev \
   ca-certificates \
-  dwz
+  dwz \
+  && groupadd --system nonroot \
+  && useradd --system --gid nonroot --create-home nonroot
+
+USER nonroot
