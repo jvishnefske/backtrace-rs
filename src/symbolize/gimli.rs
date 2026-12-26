@@ -175,7 +175,29 @@ impl<'data> Context<'data> {
         stash: &'data Stash,
         probe: u64,
     ) -> gimli::Result<addr2line::FrameIter<'_, EndianSlice<'data, Endian>>> {
+        self.find_frames_with(probe, |load| {
+            handle_split_dwarf(self.package.as_ref(), stash, load)
+        })
+    }
+
+    /// Finds the frames for `probe`, loading split DWARF units with `load_split`.
+    fn find_frames_with<F>(
+        &'_ self,
+        probe: u64,
+        mut load_split: F,
+    ) -> gimli::Result<addr2line::FrameIter<'_, EndianSlice<'data, Endian>>>
+    where
+        F: FnMut(
+            addr2line::SplitDwarfLoad<EndianSlice<'data, Endian>>,
+        ) -> Option<alloc::sync::Arc<gimli::Dwarf<EndianSlice<'data, Endian>>>>,
+    {
         use addr2line::{LookupContinuation, LookupResult};
+
+        // DWARF address ranges are half-open, so none contains the last address, and
+        // `addr2line` computes `probe + 1` when it looks one up.
+        if probe == u64::MAX {
+            return Err(gimli::Error::AddressOverflow);
+        }
 
         let mut l = self.dwarf.find_frames(probe);
         loop {
@@ -184,7 +206,7 @@ impl<'data> Context<'data> {
                 LookupResult::Load { load, continuation } => (load, continuation),
             };
 
-            l = continuation.resume(handle_split_dwarf(self.package.as_ref(), stash, load));
+            l = continuation.resume(load_split(load));
         }
     }
 }
@@ -254,6 +276,10 @@ cfg_if::cfg_if! {
         }
     }
 }
+
+// Entry points for the fuzz targets in `fuzz/`; not part of the public API.
+#[cfg(all(feature = "fuzzing", target_os = "linux", not(target_env = "uclibc")))]
+pub(crate) mod fuzzing;
 
 #[derive(Default)]
 struct Cache {

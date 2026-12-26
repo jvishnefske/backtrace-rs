@@ -121,6 +121,20 @@ pub use self::symbolize::clear_symbol_cache;
 mod print;
 pub use print::{BacktraceFmt, BacktraceFrameFmt, PrintFmt};
 
+/// Entry points for the fuzz targets in `fuzz/`, built only with the internal `fuzzing` feature.
+/// Not part of the public API.
+#[cfg(all(
+    feature = "fuzzing",
+    target_os = "linux",
+    not(target_env = "uclibc"),
+    not(miri),
+    any(not(backtrace_in_libstd), feature = "backtrace"),
+))]
+#[doc(hidden)]
+pub mod __fuzzing {
+    pub use crate::symbolize::fuzzing::*;
+}
+
 cfg_if::cfg_if! {
     if #[cfg(feature = "std")] {
         pub use self::backtrace::trace;

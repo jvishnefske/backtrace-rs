@@ -155,7 +155,8 @@ impl<'a> Object<'a> {
             Err(i) => i.checked_sub(1)?,
         };
         let sym = self.syms.get(i)?;
-        if (sym.address..sym.address + sym.size).contains(&addr) {
+        // The address and size come from the file, so their sum may not fit.
+        if (sym.address..sym.address.saturating_add(sym.size)).contains(&addr) {
             // On AIX, for a function call, for example, `foo()`, we have
             // two symbols `foo` and `.foo`. `foo` references the function
             // descriptor and `.foo` references the function entry.

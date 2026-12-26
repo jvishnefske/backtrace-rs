@@ -74,13 +74,13 @@ jobs:
         shell: bash
         if: contains(matrix.os, 'ubuntu-24.04')
 
-      - run: cargo build
-      - run: cargo test
-      - run: cargo test --features "serialize-serde"
-      - run: cargo test --features "cpp_demangle"
-      - run: cargo test --no-default-features
-      - run: cargo test --no-default-features --features "std"
-      - run: cargo test --manifest-path crates/cpp_smoke_test/Cargo.toml
+      - run: cargo build --locked
+      - run: cargo test --locked
+      - run: cargo test --locked --features "serialize-serde"
+      - run: cargo test --locked --features "cpp_demangle"
+      - run: cargo test --locked --no-default-features
+      - run: cargo test --locked --no-default-features --features "std"
+      - run: cargo test --locked --manifest-path crates/cpp_smoke_test/Cargo.toml
       # This test is specifically about packed debuginfo with `*.dSYM` files
       - run: cargo test --manifest-path crates/macos_frames_test/Cargo.toml
         env:
@@ -90,35 +90,35 @@ jobs:
       - run: cargo test --manifest-path crates/line-tables-only/Cargo.toml
 
       # Test debuginfo compression still works
-      - run: cargo test
+      - run: cargo test --locked
         if: contains(matrix.os, 'ubuntu')
         env:
           RUSTFLAGS: "-C link-arg=-Wl,--compress-debug-sections=zlib"
-      - run: cargo test --features "ruzstd"
+      - run: cargo test --locked --features "ruzstd"
         if: contains(matrix.os, 'ubuntu-24.04') ||
             (contains(matrix.os, 'ubuntu') && contains(matrix.rust, 'nightly'))
         env:
           RUSTFLAGS: "-C link-arg=-Wl,--compress-debug-sections=zstd"
 
       # Test that, on macOS, packed/unpacked debuginfo both work
-      - run: cargo clean && cargo test
+      - run: cargo clean && cargo test --locked
         # Test that, on macOS, packed/unpacked debuginfo both work
         if: matrix.os == 'macos-latest'
         env:
           CARGO_PROFILE_DEV_SPLIT_DEBUGINFO: unpacked
           CARGO_PROFILE_TEST_SPLIT_DEBUGINFO: unpacked
-      - run: cargo clean && cargo test
+      - run: cargo clean && cargo test --locked
         if: matrix.os == 'macos-latest'
         env:
           CARGO_PROFILE_DEV_SPLIT_DEBUGINFO: packed
           CARGO_PROFILE_TEST_SPLIT_DEBUGINFO: packed
 
       # Test that, on Linux, packed/unpacked debuginfo both work
-      - run: cargo clean && cargo test
+      - run: cargo clean && cargo test --locked
         if: matrix.rust == 'nightly'
         env:
           RUSTFLAGS: "-C split-debuginfo=unpacked -Zunstable-options"
-      - run: cargo clean && cargo test
+      - run: cargo clean && cargo test --locked
         if: matrix.rust == 'nightly'
         env:
           RUSTFLAGS: "-C split-debuginfo=packed -Zunstable-options"
@@ -132,7 +132,7 @@ jobs:
       # Add -Cforce-frame-pointers for stability. The test otherwise fails
       # non-deterministically on i686-pc-windows-msvc because the stack cannot be
       # unwound reliably. This failure is not related to the feature being tested.
-      - run: cargo clean && cargo test
+      - run: cargo clean && cargo test --locked
         if: contains(matrix.rust, 'msvc')
         name: "Test that backtraces are symbolicated without absolute PDB path"
         env:
@@ -141,9 +141,9 @@ jobs:
       # Test that including as a submodule will still work, both with and without
       # the `backtrace` feature enabled.
       # Building as if part of std requires nightly features to be available
-      - run: cargo build --manifest-path crates/as-if-std/Cargo.toml
+      - run: cargo build --locked --manifest-path crates/as-if-std/Cargo.toml
         if: matrix.rust == 'nightly'
-      - run: cargo build --manifest-path crates/as-if-std/Cargo.toml --no-default-features
+      - run: cargo build --locked --manifest-path crates/as-if-std/Cargo.toml --no-default-features
         if: matrix.rust == 'nightly'
 
   windows_arm64:
@@ -160,7 +160,7 @@ jobs:
       - run: echo RUSTFLAGS=-Dwarnings >> $GITHUB_ENV
         shell: bash
       - run: rustup target add aarch64-pc-windows-msvc
-      - run: cargo test --no-run --target aarch64-pc-windows-msvc
+      - run: cargo test --locked --no-run --target aarch64-pc-windows-msvc
 
   ios:
     name: iOS
@@ -250,9 +250,9 @@ jobs:
       - run: rustup target add ${{ matrix.target }}
       - run: echo RUSTFLAGS=-Dwarnings >> $GITHUB_ENV
         shell: bash
-      - run: cargo build --target ${{ matrix.target }}
-      - run: cargo build --manifest-path crates/as-if-std/Cargo.toml --target ${{ matrix.target }}
-      - run: cargo build --manifest-path crates/as-if-std/Cargo.toml --no-default-features --target ${{ matrix.target }}
+      - run: cargo build --locked --target ${{ matrix.target }}
+      - run: cargo build --locked --manifest-path crates/as-if-std/Cargo.toml --target ${{ matrix.target }}
+      - run: cargo build --locked --manifest-path crates/as-if-std/Cargo.toml --no-default-features --target ${{ matrix.target }}
 
   msrv:
     name: MSRV
@@ -270,7 +270,7 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         run: rustup update 1.88.0 --no-self-update && rustup default 1.88.0
-      - run: cargo build
+      - run: cargo build --locked
 
   miri:
     name: Miri

@@ -11,7 +11,7 @@ A library to acquire a stack trace (backtrace) at runtime in a Rust program.
 autoexamples = true
 autotests = true
 edition = "2024"
-exclude = ["/ci/"]
+exclude = ["/ci/", "/fuzz/"]
 rust-version = "1.88.0"
 
 [workspace]
@@ -77,6 +77,8 @@ dladdr = []
 kernel32 = []
 libunwind = []
 unix-backtrace = []
+# Exposes entry points for the fuzz targets in `fuzz/` as `backtrace::__fuzzing`.
+fuzzing = []
 
 [[example]]
 name = "backtrace"

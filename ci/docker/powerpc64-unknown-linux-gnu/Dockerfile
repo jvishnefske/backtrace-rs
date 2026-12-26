@@ -14,3 +14,8 @@ ENV CARGO_TARGET_POWERPC64_UNKNOWN_LINUX_GNU_LINKER=powerpc64-linux-gnu-gcc \
     #CARGO_TARGET_POWERPC64_UNKNOWN_LINUX_GNU_RUNNER="qemu-ppc64 -L /usr/powerpc64-linux-gnu" \
     CARGO_TARGET_POWERPC64_UNKNOWN_LINUX_GNU_RUNNER=echo \
     CC=powerpc64-linux-gnu-gcc
+
+# Run as an unprivileged user. ci/run-docker.sh also passes the caller's uid:gid with --user,
+# so files written to the mounted target directory stay owned by the caller.
+RUN useradd --create-home --shell /bin/bash ci
+USER ci
