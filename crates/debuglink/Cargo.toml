@@ -6,3 +6,8 @@ publish = false
 
 [dependencies]
 backtrace = { path = "../.." }
+
+# The test checks function names and paths, which need full debuginfo; newer
+# Cargo versions default `dev` to line tables only.
+[profile.dev]
+debug = "full"

@@ -598,8 +598,9 @@ mod tests {
         assert_eq!(checked_decompressed_len(1032, 1, 1032), Some(1032));
         assert_eq!(checked_decompressed_len(1033, 1, 1032), None);
         assert_eq!(checked_decompressed_len(0, 0, 1032), Some(0));
-        // A header claiming a terabyte for a 64-byte section is refused, not allocated.
-        assert_eq!(checked_decompressed_len(1 << 40, 64, 1032), None);
+        // A header claiming half the address space for a 64-byte section is refused, not
+        // allocated.
+        assert_eq!(checked_decompressed_len(usize::MAX / 2, 64, 1032), None);
         assert_eq!(
             checked_decompressed_len(usize::MAX, usize::MAX, 2),
             Some(usize::MAX)
