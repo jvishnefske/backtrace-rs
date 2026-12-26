@@ -9,3 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="qemu-aarch64 -L /usr/aarch64-linux-gnu"
+
+# Run as an unprivileged user. ci/run-docker.sh also passes the caller's uid:gid with --user,
+# so files written to the mounted target directory stay owned by the caller.
+RUN useradd --create-home --shell /bin/bash ci
+USER ci

@@ -450,3 +450,13 @@ cfg_if::cfg_if! {
         use noop as imp;
     }
 }
+
+// Entry points for the fuzz targets in `fuzz/`; not part of the public API.
+#[cfg(all(
+    feature = "fuzzing",
+    target_os = "linux",
+    not(target_env = "uclibc"),
+    not(miri),
+    any(not(backtrace_in_libstd), feature = "backtrace"),
+))]
+pub(crate) use imp::fuzzing;

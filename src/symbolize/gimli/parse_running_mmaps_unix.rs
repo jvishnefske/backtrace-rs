@@ -81,6 +81,12 @@ impl MapsEntry {
     pub(super) fn offset(&self) -> u64 {
         self.offset
     }
+
+    /// Returns the address range, offset, and pathname, for the fuzz targets.
+    #[cfg(feature = "fuzzing")]
+    pub(super) fn fields(&self) -> ((usize, usize), u64, &OsString) {
+        (self.address, self.offset, &self.pathname)
+    }
 }
 
 impl FromStr for MapsEntry {

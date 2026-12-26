@@ -162,7 +162,7 @@ pub struct Object<'a> {
 }
 
 impl<'a> Object<'a> {
-    fn parse(data: &'a [u8]) -> Option<Object<'a>> {
+    pub(super) fn parse(data: &'a [u8]) -> Option<Object<'a>> {
         let elf = Elf::parse(data).ok()?;
         let endian = elf.endian().ok()?;
         let sections = elf.sections(endian, data).ok()?;
@@ -228,6 +228,7 @@ impl<'a> Object<'a> {
             match header.ch_type(self.endian) {
                 ELFCOMPRESS_ZLIB => {
                     let size = usize::try_from(header.ch_size(self.endian)).ok()?;
+                    let size = checked_decompressed_len(size, data.0.len(), ZLIB_MAX_RATIO)?;
                     let buf = stash.allocate(size);
                     decompress_zlib(data.0, buf)?;
                     return Some(buf);
@@ -235,6 +236,7 @@ impl<'a> Object<'a> {
                 #[cfg(feature = "ruzstd")]
                 ELFCOMPRESS_ZSTD => {
                     let size = usize::try_from(header.ch_size(self.endian)).ok()?;
+                    let size = checked_decompressed_len(size, data.0.len(), ZSTD_MAX_RATIO)?;
                     let buf = stash.allocate(size);
                     decompress_zstd(data.0, buf)?;
                     return Some(buf);
@@ -268,6 +270,7 @@ impl<'a> Object<'a> {
             return None;
         }
         let size = usize::try_from(data.read::<object::U32<_>>().ok()?.get(BigEndian)).ok()?;
+        let size = checked_decompressed_len(size, data.0.len(), ZLIB_MAX_RATIO)?;
         let buf = stash.allocate(size);
         decompress_zlib(data.0, buf)?;
         Some(buf)
@@ -286,7 +289,8 @@ impl<'a> Object<'a> {
             Err(i) => i.checked_sub(1)?,
         };
         let sym = self.syms.get(i)?;
-        if sym.address <= addr && addr <= sym.address + sym.size {
+        // The address and size come from the file, so their sum may not fit.
+        if sym.address <= addr && addr <= sym.address.saturating_add(sym.size) {
             self.strings.get(sym.name).ok()
         } else {
             None
@@ -297,7 +301,7 @@ impl<'a> Object<'a> {
         None
     }
 
-    fn build_id(&self) -> Option<&'a [u8]> {
+    pub(super) fn build_id(&self) -> Option<&'a [u8]> {
         for section in self.sections.iter() {
             if let Ok(Some(mut notes)) = section.notes(self.endian, self.data) {
                 while let Ok(Some(note)) = notes.next() {
@@ -335,6 +339,26 @@ impl<'a> Object<'a> {
         let build_id = &data[len + 1..];
         let path_sup = locate_debugaltlink(path, filename, build_id)?;
         Some((path_sup, build_id))
+    }
+}
+
+/// The most a zlib (deflate) stream can expand: 1032 output bytes per input byte.
+const ZLIB_MAX_RATIO: usize = 1032;
+
+/// The most a zstd stream can expand: an RLE block of 4 bytes (a 3-byte header and the repeated
+/// byte) produces at most 128 KiB.
+#[cfg(feature = "ruzstd")]
+const ZSTD_MAX_RATIO: usize = 128 * 1024 / 4;
+
+/// Checks a decompressed size read from an object file before anything is allocated for it.
+///
+/// The size comes from the (possibly corrupt or hostile) file, so it is refused when no stream of
+/// `compressed_len` bytes could expand to it, instead of allocating it and failing to decompress.
+fn checked_decompressed_len(size: usize, compressed_len: usize, max_ratio: usize) -> Option<usize> {
+    if size <= compressed_len.saturating_mul(max_ratio) {
+        Some(size)
+    } else {
+        None
     }
 }
 
@@ -563,4 +587,23 @@ pub(super) fn handle_split_dwarf<'data>(
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checked_decompressed_len;
+
+    #[test]
+    fn decompressed_len_is_bounded_by_the_expansion_ratio() {
+        assert_eq!(checked_decompressed_len(1032, 1, 1032), Some(1032));
+        assert_eq!(checked_decompressed_len(1033, 1, 1032), None);
+        assert_eq!(checked_decompressed_len(0, 0, 1032), Some(0));
+        // A header claiming half the address space for a 64-byte section is refused, not
+        // allocated.
+        assert_eq!(checked_decompressed_len(usize::MAX / 2, 64, 1032), None);
+        assert_eq!(
+            checked_decompressed_len(usize::MAX, usize::MAX, 2),
+            Some(usize::MAX)
+        );
+    }
 }
