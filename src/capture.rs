@@ -618,4 +618,67 @@ mod tests {
             println!("{:?}", frame.symbols());
         }
     }
+
+    #[test]
+    fn debug_output_names_the_frames() {
+        let backtrace = Backtrace::default();
+        assert!(!backtrace.frames().is_empty());
+
+        let short = format!("{backtrace:?}");
+        let full = format!("{backtrace:#?}");
+        assert!(short.contains("debug_output_names_the_frames"), "{short}");
+        assert!(full.contains("debug_output_names_the_frames"), "{full}");
+        // The full format keeps every frame, so it is never shorter than the short one.
+        assert!(full.len() >= short.len());
+
+        let frame = &backtrace.frames()[0];
+        let debug = format!("{frame:?}");
+        assert!(debug.starts_with("BacktraceFrame { ip: "), "{debug}");
+        assert!(debug.contains("symbol_address: "), "{debug}");
+
+        let symbol = backtrace
+            .frames()
+            .iter()
+            .flat_map(|f| f.symbols())
+            .find(|s| {
+                s.name()
+                    .is_some_and(|n| n.to_string().contains("debug_output_names_the_frames"))
+            })
+            .unwrap();
+        let debug = format!("{symbol:?}");
+        assert!(
+            debug.starts_with("BacktraceSymbol { name: Some("),
+            "{debug}"
+        );
+        assert!(debug.contains("lineno: Some("), "{debug}");
+    }
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn trace_pointers_deserialize_from_any_unsigned_width() {
+        use serde::de::IntoDeserializer;
+        use serde::de::value::Error;
+
+        fn addr<'de, D: serde::Deserializer<'de>>(d: D) -> usize {
+            TracePtr::deserialize(d).ok().unwrap().into_void() as usize
+        }
+
+        assert_eq!(addr(IntoDeserializer::<Error>::into_deserializer(7u8)), 7);
+        assert_eq!(
+            addr(IntoDeserializer::<Error>::into_deserializer(0x1234u16)),
+            0x1234
+        );
+        assert_eq!(
+            addr(IntoDeserializer::<Error>::into_deserializer(0x1234_5678u32)),
+            0x1234_5678
+        );
+        if usize::BITS >= 64 {
+            let wide = IntoDeserializer::<Error>::into_deserializer(0x1_0000_0000u64);
+            assert_eq!(addr(wide) as u64, 0x1_0000_0000);
+        }
+
+        let text = IntoDeserializer::<Error>::into_deserializer("0x10");
+        let error = TracePtr::deserialize(text).err().unwrap().to_string();
+        assert!(error.contains("usize"), "{error}");
+    }
 }

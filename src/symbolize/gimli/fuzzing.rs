@@ -83,3 +83,58 @@ pub fn symbolize_elf(data: &[u8], probes: &[u64]) -> Symbolized {
     }
     found
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::mystd::fs;
+    use super::{parse_maps_line, symbolize_elf};
+
+    #[test]
+    fn maps_lines_parse_into_their_fields() {
+        let line = "7f5985f46000-7f5985f48000 rw-p 00039000 103:06 76021795    /usr/lib/ld.so";
+        let parsed = parse_maps_line(line).unwrap();
+        assert_eq!(parsed.address, (0x7f5985f46000, 0x7f5985f48000));
+        assert_eq!(parsed.offset, 0x39000);
+        assert_eq!(parsed.pathname, "/usr/lib/ld.so");
+
+        let anonymous = parse_maps_line("35b1a21000-35b1a22000 rw-p 00000000 00:00 0").unwrap();
+        assert_eq!(anonymous.address, (0x35b1a21000, 0x35b1a22000));
+        assert!(anonymous.pathname.is_empty());
+
+        for bad in [
+            "",
+            "35b1a21000 rw-p 00000000 00:00 0",
+            "zz-10 rw-p 0 00:00 0",
+            "1-2 rw-p",
+        ] {
+            assert!(parse_maps_line(bad).is_none(), "{bad:?}");
+        }
+    }
+
+    /// The plain-DWARF executable seed of the `symbolize_elf` fuzz target, whose `h` starts at
+    /// 0x1129 and `main` at 0x1132.
+    #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
+    #[test]
+    fn elf_probes_are_symbolized() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/fuzz/corpus/symbolize_elf/plain-exe"
+        );
+        let mut data = fs::read(path).unwrap();
+        data.truncate(data.len() - 16);
+
+        let found = symbolize_elf(&data, &[0x1129, 0x1132, u64::MAX]);
+        assert!(found.parsed);
+        assert!(found.dwarf);
+        assert_eq!(found.symtab_names, 2);
+        assert_eq!(found.frames, 2);
+    }
+
+    #[test]
+    fn non_elf_input_is_not_parsed() {
+        let found = symbolize_elf(b"not an object file", &[0]);
+        assert!(!found.parsed);
+        assert!(!found.dwarf);
+        assert_eq!((found.symtab_names, found.frames), (0, 0));
+    }
+}
