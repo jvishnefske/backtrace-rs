@@ -81,3 +81,37 @@ impl<'a> fmt::Display for BytesOrWideString<'a> {
         self.to_str_lossy().fmt(f)
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+mod tests {
+    use super::BytesOrWideString;
+    use std::string::ToString;
+
+    #[test]
+    fn bytes_and_wide_strings_convert_lossily() {
+        assert_eq!(
+            BytesOrWideString::Bytes(b"src/lib.rs").to_str_lossy(),
+            "src/lib.rs"
+        );
+        assert_eq!(
+            BytesOrWideString::Bytes(b"a\xffb").to_str_lossy(),
+            "a\u{fffd}b"
+        );
+        let wide: std::vec::Vec<u16> = "C:\\lib.rs".encode_utf16().collect();
+        assert_eq!(BytesOrWideString::Wide(&wide).to_str_lossy(), "C:\\lib.rs");
+        assert_eq!(
+            BytesOrWideString::Wide(&[0xd800]).to_str_lossy(),
+            "\u{fffd}"
+        );
+        assert_eq!(BytesOrWideString::Bytes(b"main.rs").to_string(), "main.rs");
+        assert_eq!(BytesOrWideString::Wide(&wide).to_string(), "C:\\lib.rs");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_bytes_become_paths_unchanged() {
+        use std::os::unix::ffi::OsStrExt;
+        let path = BytesOrWideString::Bytes(b"/tmp/a\xff.rs").into_path_buf();
+        assert_eq!(path.as_os_str().as_bytes(), b"/tmp/a\xff.rs");
+    }
+}

@@ -606,4 +606,145 @@ mod tests {
             Some(usize::MAX)
         );
     }
+
+    /// The seed objects of the `symbolize_elf` fuzz target, built by gcc from one C file that
+    /// defines `h` and `main`: an executable and an object file each with plain DWARF, with
+    /// `-gz=zlib` (`SHF_COMPRESSED` zlib sections), and with `-gz=zstd`.
+    #[cfg(all(target_pointer_width = "64", target_endian = "little"))]
+    mod seeds {
+        use super::super::super::mystd::{fs, string::ToString, vec::Vec};
+        use super::super::{Context, Object, Stash};
+
+        /// Reads a seed, dropping the two little-endian probe addresses the fuzz target appends.
+        fn seed(name: &str) -> Vec<u8> {
+            let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/corpus/symbolize_elf/");
+            let mut data = fs::read(path.to_string() + name).unwrap();
+            data.truncate(data.len() - 16);
+            data
+        }
+
+        /// Symbol table lookups find the function containing the address, with the end of a
+        /// symbol included, and nothing past the last one.
+        #[test]
+        fn symtab_finds_the_containing_function() {
+            let exes = ["plain-exe", "zlib-exe", "zstd-exe", "gnu-exe"];
+            let objects = ["plain.o", "zlib.o", "zstd.o", "gnu.o"];
+            for name in exes {
+                let data = seed(name);
+                let object = Object::parse(&data).unwrap();
+                for (addr, symbol) in [(0x1129, "h"), (0x112d, "h"), (0x1132, "main")] {
+                    assert_eq!(
+                        object.search_symtab(addr),
+                        Some(symbol.as_bytes()),
+                        "{name}"
+                    );
+                }
+                assert_eq!(object.build_id().map(|id| id.len()), Some(20), "{name}");
+            }
+            for name in objects {
+                let data = seed(name);
+                let object = Object::parse(&data).unwrap();
+                for (addr, symbol) in [(0, "h"), (4, "h"), (9, "main"), (0x12, "main")] {
+                    assert_eq!(
+                        object.search_symtab(addr),
+                        Some(symbol.as_bytes()),
+                        "{name}"
+                    );
+                }
+                assert_eq!(object.search_symtab(0x100), None, "{name}");
+                assert_eq!(object.build_id(), None, "{name}");
+            }
+        }
+
+        /// The innermost function name, file (when it is the seeds' source file), line, and
+        /// column that DWARF gives for a probe.
+        type Frame = (Option<Vec<u8>>, Option<&'static str>, u32, u32);
+
+        /// Returns the innermost frame DWARF gives for `probe`, if any.
+        fn frame(name: &str, probe: u64) -> Option<Frame> {
+            let data = seed(name);
+            let stash = Stash::new();
+            let object = Object::parse(&data).unwrap();
+            let cx = Context::new(&stash, object, None, None).unwrap();
+            let mut frames = cx.find_frames_with(probe, |_| None).unwrap();
+            let frame = frames.next().unwrap()?;
+            let function = frame
+                .function
+                .map(|f| f.raw_name().unwrap().as_bytes().to_vec());
+            let location = frame.location.unwrap();
+            let file = match location.file.unwrap() {
+                "/tmp/t.c" => Some("/tmp/t.c"),
+                _ => None,
+            };
+            Some((
+                function,
+                file,
+                location.line.unwrap(),
+                location.column.unwrap(),
+            ))
+        }
+
+        /// DWARF, compressed or not, maps addresses to functions and source columns.
+        #[test]
+        fn dwarf_finds_functions_and_lines() {
+            let all = ["plain-exe", "zlib-exe", "gnu-exe", "zstd-exe"];
+            // zstd sections are only readable with `ruzstd`.
+            let readable = if cfg!(feature = "ruzstd") {
+                &all[..]
+            } else {
+                &all[..3]
+            };
+            for &name in readable {
+                let h = Some(b"h".to_vec());
+                let main = Some(b"main".to_vec());
+                assert_eq!(
+                    frame(name, 0x1129),
+                    Some((h.clone(), Some("/tmp/t.c"), 1, 46)),
+                    "{name}"
+                );
+                assert_eq!(
+                    frame(name, 0x112d),
+                    Some((h, Some("/tmp/t.c"), 1, 58)),
+                    "{name}"
+                );
+                assert_eq!(
+                    frame(name, 0x1132),
+                    Some((main, Some("/tmp/t.c"), 1, 87)),
+                    "{name}"
+                );
+            }
+            // Without `ruzstd`, zstd sections can't be read, so there is no line information.
+            if !cfg!(feature = "ruzstd") {
+                assert_eq!(frame("zstd-exe", 0x1129), None);
+                assert_eq!(frame("zstd.o", 0), None);
+            }
+            // Object files hold relocatable DWARF: the first function is at address 0.
+            for name in ["plain.o", "zlib.o", "gnu.o"] {
+                let (function, _, line, column) = frame(name, 0).unwrap();
+                assert_eq!(
+                    (function, line, column),
+                    (Some(b"h".to_vec()), 1, 46),
+                    "{name}"
+                );
+            }
+        }
+
+        /// The last address can't be looked up, as DWARF ranges are half-open.
+        #[test]
+        fn the_last_address_is_refused() {
+            let data = seed("plain-exe");
+            let stash = Stash::new();
+            let cx = Context::new(&stash, Object::parse(&data).unwrap(), None, None).unwrap();
+            assert!(cx.find_frames_with(u64::MAX, |_| None).is_err());
+        }
+
+        /// Truncated objects are refused rather than read past their end.
+        #[test]
+        fn truncated_objects_are_refused() {
+            let data = seed("plain-exe");
+            assert!(Object::parse(&data[..0]).is_none());
+            assert!(Object::parse(&data[..32]).is_none());
+            assert!(Object::parse(b"\x7fELF not really").is_none());
+        }
+    }
 }
