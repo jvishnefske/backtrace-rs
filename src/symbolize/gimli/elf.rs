@@ -687,11 +687,14 @@ mod tests {
         /// DWARF, compressed or not, maps addresses to functions and source columns.
         #[test]
         fn dwarf_finds_functions_and_lines() {
-            let mut readable = vec!["plain-exe", "zlib-exe", "gnu-exe"];
-            if cfg!(feature = "ruzstd") {
-                readable.push("zstd-exe");
-            }
-            for name in readable {
+            let all = ["plain-exe", "zlib-exe", "gnu-exe", "zstd-exe"];
+            // zstd sections are only readable with `ruzstd`.
+            let readable = if cfg!(feature = "ruzstd") {
+                &all[..]
+            } else {
+                &all[..3]
+            };
+            for &name in readable {
                 let h = Some(b"h".to_vec());
                 let main = Some(b"main".to_vec());
                 assert_eq!(
